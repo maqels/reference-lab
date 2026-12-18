@@ -1,0 +1,43 @@
+name: Build Mac plugin
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get JUCE
+        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+
+      - name: Configure (universal: Apple Silicon + Intel)
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build AU + VST3
+        run: cmake --build build --config Release --target ReferenceLab_AU ReferenceLab_VST3 -j 4
+
+      - name: Sign and package
+        run: |
+          cd build/ReferenceLab_artefacts/Release
+          codesign --force --deep --sign - "AU/Reference Lab.component"
+          codesign --force --deep --sign - "VST3/Reference Lab.vst3"
+          mkdir -p "Reference Lab"
+          cp -R "AU/Reference Lab.component" "VST3/Reference Lab.vst3" "Reference Lab/"
+          cp "$GITHUB_WORKSPACE/install.command" "Reference Lab/Install Reference Lab.command"
+          chmod +x "Reference Lab/Install Reference Lab.command"
+          ditto -c -k --keepParent "Reference Lab" "$GITHUB_WORKSPACE/ReferenceLab-mac.zip"
+
+      - name: Publish download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Reference Lab 1.0.${{ github.run_number }}
+          body: Download ReferenceLab-mac.zip below, unzip it, and follow the steps in the README.
+          files: ReferenceLab-mac.zip
